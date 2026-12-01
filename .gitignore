@@ -1,0 +1,8 @@
+/target/
+/.build-tools/
+/dist/
+/shots/
+/checks/
+/test-results/
+*.part
+/.cargo/offline.toml

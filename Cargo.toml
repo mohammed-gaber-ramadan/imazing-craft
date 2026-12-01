@@ -1,0 +1,39 @@
+[package]
+name = "stillport"
+version = "1.1.0"
+edition = "2021"
+rust-version = "1.98.1"
+description = "A local, read-only media workspace for iPhone and iPad"
+license = "MIT"
+
+[dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow"] }
+image = { version = "=0.25.6", default-features = false, features = ["png", "jpeg"] }
+rfd = "=0.15.3"
+serde = { version = "=1.0.219", features = ["derive"] }
+serde_json = "=1.0.140"
+sha2 = "=0.10.8"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Devices_PortableDevices", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_IO", "Win32_System_Power","Win32_System_Ioctl", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+tempfile = "=3.19.1"
+
+# Craft Anything's Play runs the plain `cargo build` program (target\debug). Unoptimised,
+# SHA-256 verification and copying capped exports near 8.9 MB/s on a real iPhone (35 MB/s
+# optimised, 1 Dec 2026), so every build is optimised.
+[profile.dev]
+opt-level = 3
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+
