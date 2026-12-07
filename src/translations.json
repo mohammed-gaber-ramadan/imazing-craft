@@ -331,5 +331,21 @@
   "Cancellation waits for the current Windows device read to return.": "ينتظر الإلغاء حتى تنتهي عملية القراءة الحالية من الجهاز.",
   "Reads embedded dates while exporting. Falls back to the added-to-device date, then Unknown date. Album folders stay outside date folders.": "يقرأ تواريخ التصوير المضمنة أثناء التصدير، ثم يستخدم تاريخ الإضافة للجهاز عند غيابها، وإلا يضع الملف في مجلد التاريخ غير المعروف. تظل مجلدات الألبوم خارج مجلدات التاريخ.",
   "Originals are always kept. Compatible copies are lossy and may omit HDR, depth, edits, metadata and Live Photo playback. HEIC decoding needs a Windows codec.": "تظل النسخ الأصلية محفوظة دائماً. قد تفقد النسخ المتوافقة بعض الجودة وبيانات HDR والعمق والتعديلات والبيانات الوصفية وتشغيل الصور الحية. تتطلب قراءة HEIC برنامج ترميز Windows متوافقاً.",
-  "Uses your local FFmpeg with H.264 and AAC. FFmpeg is separate and is not downloaded or bundled.": "يستخدم FFmpeg المحلي مع H.264 وAAC. برنامج FFmpeg منفصل ولا يتم تنزيله أو تضمينه."
+  "Uses your local FFmpeg with H.264 and AAC. FFmpeg is separate and is not downloaded or bundled.": "يستخدم FFmpeg المحلي مع H.264 وAAC. برنامج FFmpeg منفصل ولا يتم تنزيله أو تضمينه.",
+  "Close · Esc": "إغلاق · Esc",
+  "About storage totals": "عن مساحة الوسائط",
+  "Read dates from your media": "قراءة التواريخ من الوسائط",
+  "Find copies already on your PC": "البحث عن نسخ موجودة على الكمبيوتر",
+  "Choose a folder to compare the actual file contents, including subfolders and renamed files. Different conversions do not count as the same original. Your files stay untouched.": "اختر مجلداً لمقارنة محتوى الملفات، بما في ذلك المجلدات الفرعية والملفات التي تغير اسمها. النسخ المحولة لا تُعد نفس الأصل. لن تتغير ملفاتك.",
+  "Restore access to unavailable media": "استعادة الوصول إلى الوسائط غير المتاحة",
+  "Some previews need attention": "بعض المعاينات تحتاج إلى مراجعة",
+  "Select a file to see what happened. Previews retry automatically; you can retry them again after reconnecting. A preview error does not remove a file from export.": "اختر ملفاً لمعرفة سبب المشكلة. تتم إعادة محاولة المعاينة تلقائياً، ويمكنك المحاولة مجدداً بعد إعادة التوصيل. خطأ المعاينة لا يمنع محاولة تصدير الملف.",
+  "Retry unavailable previews": "إعادة محاولة المعاينات غير المتاحة",
+  "Preview needs attention": "المعاينة تحتاج إلى مراجعة",
+  "Retry media scan": "إعادة فحص الوسائط",
+  "Previous": "السابق",
+  "Next": "التالي",
+  "Open video": "فتح الفيديو",
+  "Open in library": "فتح في المكتبة",
+  "1. Unlock your iPhone or iPad and keep it awake. Accept Trust or Allow if prompted.\n2. In Settings > Apps > Photos > Transfer to Mac or PC, choose Keep Originals (older iOS: Settings > Photos). Reconnect, then Refresh.\n3. If you use iCloud Photos, open the affected photo or video on the device and wait for the full original to download. Then retry.\nIf it still fails, try a direct USB port and another cable. The app cannot tell from a read error whether a file is in iCloud.": "١. افتح قفل iPhone أو iPad وأبق الشاشة نشطة. وافق على الوثوق أو السماح إذا ظهر الطلب.\n٢. في الإعدادات > التطبيقات > الصور > النقل إلى Mac أو الكمبيوتر، اختر الاحتفاظ بالأصول. في الإصدارات القديمة: الإعدادات > الصور. أعد التوصيل ثم اضغط تحديث.\n٣. إذا كنت تستخدم صور iCloud، افتح الصورة أو الفيديو على الجهاز وانتظر تنزيل الأصل كاملاً، ثم حاول مجدداً.\nإذا استمرت المشكلة، جرّب منفذ USB مباشراً وكابلاً آخر. خطأ القراءة وحده لا يحدد إن كان الملف في iCloud."
 }

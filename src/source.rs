@@ -47,8 +47,13 @@ pub fn device_media_progress(
     }
 }
 pub fn open(media: &Media) -> io::Result<Box<dyn Read>> {
+    open_sized(media).map(|(reader, _)| reader)
+}
+/// Read the current resource size from the opened USB stream, rather than a stale listing.
+/// Local files retain the listing boundary so files changed during export are rejected.
+pub fn open_sized(media: &Media) -> io::Result<(Box<dyn Read>, Option<u64>)> {
     match &media.source {
-        Source::Local(path) => Ok(Box::new(fs::File::open(path)?)),
+        Source::Local(path) => Ok((Box::new(fs::File::open(path)?), media.size)),
         Source::Wpd {
             device,
             object,
@@ -56,7 +61,7 @@ pub fn open(media: &Media) -> io::Result<Box<dyn Read>> {
         } => {
             #[cfg(windows)]
             {
-                platform::open(device, object, persistent.as_deref(), false)
+                platform::open_sized(device, object, persistent.as_deref(), false, media.size)
             }
             #[cfg(not(windows))]
             {

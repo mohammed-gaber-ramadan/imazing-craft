@@ -1,4 +1,14 @@
 //! Validate resource boundaries without mistaking a stalled stream for success.
+/// Stream metadata is current; object/listing sizes may describe a different rendition.
+pub fn resource_size(
+    stat: Option<u64>,
+    resource: Option<u64>,
+    listing: Option<u64>,
+) -> Option<u64> {
+    stat.filter(|n| *n > 0)
+        .or(resource.filter(|n| *n > 0))
+        .or(listing)
+}
 use std::io;
 /// Honour the driver's transfer size, including sizes smaller than a page.
 pub fn buffer_size(optimal: u32) -> io::Result<usize> {
@@ -37,6 +47,14 @@ pub fn complete(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opened_stream_size_wins_over_stale_resource_and_listing() {
+        assert_eq!(resource_size(Some(80), Some(100), Some(120)), Some(80));
+        assert_eq!(resource_size(Some(180), Some(100), Some(120)), Some(180));
+        assert_eq!(resource_size(Some(0), Some(100), Some(120)), Some(100));
+        assert_eq!(resource_size(None, None, Some(120)), Some(120));
+        assert_eq!(resource_size(None, None, None), None);
+    }
     #[test]
     fn driver_buffer_size_is_not_silently_changed() {
         assert_eq!(buffer_size(512).unwrap(), 512);
