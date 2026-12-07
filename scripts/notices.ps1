@@ -7,6 +7,11 @@ try {
     $raw = & cargo metadata --frozen --format-version 1 --filter-platform x86_64-pc-windows-msvc
     if ($LASTEXITCODE -ne 0) { throw 'Locked offline dependency metadata failed.' }
     $metadata = ($raw -join [Environment]::NewLine) | ConvertFrom-Json
+    $upstream = @{
+        'ecolor' = 'egui'; 'eframe' = 'egui'; 'egui' = 'egui'; 'egui-winit' = 'egui'; 'egui_glow' = 'egui'
+        'emath' = 'egui'; 'epaint' = 'egui'; 'clipboard-win' = 'clipboard-win'; 'gl_generator' = 'gl-rs'
+        'khronos_api' = 'gl-rs'; 'epaint_default_fonts' = 'egui'; 'profiling' = 'profiling'; 'zune-core' = 'zune-image'; 'zune-jpeg' = 'zune-image'
+    }
     $texts = [ordered]@{}
     $missing = @()
     foreach ($package in $metadata.packages | Where-Object { $_.source } | Sort-Object name, version) {
@@ -20,6 +25,18 @@ try {
             if (Test-Path -LiteralPath $explicit -PathType Leaf) { $files += Get-Item -LiteralPath $explicit }
         }
         $files = @($files | Sort-Object FullName -Unique)
+        if (-not $files.Count -and $upstream.Contains($package.name)) {
+            # The crate archive has no license file: use the text from its upstream repository,
+            # kept in assets\upstream-licenses (SOURCE.txt there says where each came from).
+            $files = @(Get-ChildItem -LiteralPath (Join-Path $root "assets\upstream-licenses\$($upstream[$package.name])") -File |
+                Where-Object { $_.Name -match '(?i)^licen' } | Sort-Object Name)
+            $label = "$label [license text from the upstream repository]"
+        }
+        # Bundled font licences (OFL, Ubuntu, Hack, emoji) live in a fonts\ subfolder.
+        $fontDir = Join-Path $sourceRoot 'fonts'
+        if (Test-Path -LiteralPath $fontDir -PathType Container) {
+            $files += @(Get-ChildItem -LiteralPath $fontDir -File -Filter '*.txt' | Sort-Object Name)
+        }
         if (-not $files.Count) { $missing += $label; continue }
         foreach ($file in $files) {
             $text = ((Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8) -replace "`r`n", "`n").Trim()

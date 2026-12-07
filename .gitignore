@@ -6,3 +6,7 @@
 /test-results/
 *.part
 /.cargo/offline.toml
+# Local build/device logs and probe reports (may contain device file names)
+/docs/*.log
+/docs/*.exit
+/docs/*device-probe*.json

@@ -13,15 +13,19 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Build or tests failed. No release made.' }
     $exe = 'target\x86_64-pc-windows-msvc\release\stillport.exe'
 
-    $dist = Join-Path $app 'dist'
+    # Each version gets its own folder, so earlier packages in dist\ are kept as they are.
+    $dist = Join-Path $app "dist\$version"
     if (Test-Path -LiteralPath $dist) { Remove-Item -LiteralPath $dist -Recurse -Force }
-    New-Item -ItemType Directory -Path $dist | Out-Null
+    New-Item -ItemType Directory -Path $dist -Force | Out-Null
     $name = "iMazingCraft-$version-portable-win-x64"
     $stage = Join-Path $dist $name
     New-Item -ItemType Directory -Path $stage | Out-Null
     Copy-Item -LiteralPath $exe -Destination (Join-Path $stage 'iMazingCraft.exe')
     Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $stage 'LICENSE.txt')
     Copy-Item -LiteralPath 'assets\THIRD-PARTY-NOTICES.txt' -Destination $stage
+    foreach ($doc in @('docs\VERIFICATION-1.1.md', 'docs\VERIFICATION-MEDIA-REPAIR.md')) {
+        if (Test-Path -LiteralPath $doc) { Copy-Item -LiteralPath $doc -Destination $stage }
+    }
     (Get-Content -LiteralPath 'docs\RELEASE-README.txt' -Raw).Replace('@VERSION@', $version) |
         Set-Content -LiteralPath (Join-Path $stage 'README.txt') -Encoding UTF8
     $zip = Join-Path $dist "$name.zip"

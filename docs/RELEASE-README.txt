@@ -44,8 +44,15 @@ in the export dialog. Compatible copies are lossy and can omit HDR/metadata.
 Date inspection temporarily reads one phone file at a time. Cancel is available.
 Only unique embedded Apple identifiers confirm a Live Photo; filenames alone do not.
 
-This is an unpublished candidate. New phone workflows and successful FFmpeg video
-conversion still need physical validation; see VERIFICATION-1.1.md in the package.
+Also in 1.1: more reliable USB previews and exports when the phone reports a different
+file size than its listing or rejects large reads (retries restart safely from the
+start; partial files are never marked complete), one page scrollbar for the media
+browser, larger checkboxes and close buttons, and clearer recovery hints.
+
+Known limits: browsing and exporting were tested on one real iPhone with version 1.0.
+The 1.1 changes passed the automated tests but have not yet been re-tested on a real
+iPhone or iPad, and FFmpeg video conversion has not been tried with a real FFmpeg.
+See VERIFICATION-1.1.md and VERIFICATION-MEDIA-REPAIR.md in this package.
 Not in this version: encrypted backups, general backup explorer, creation or restore.
 
 Licence: MIT (LICENSE.txt). Open-source components: THIRD-PARTY-NOTICES.txt.
