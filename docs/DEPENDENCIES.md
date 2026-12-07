@@ -14,13 +14,13 @@ Rust is pinned to 1.98.1 (MSVC Windows x64). Exact direct versions are in Cargo.
 
 The portable candidate contains `dependency-licenses.json` for 143 resolved Windows dependencies, including build/test dependencies, with versions, source identifiers, repository links, declared license expressions and copied notice paths. `third-party-licenses/` preserves available cached license/notice texts, including OFL, Ubuntu, Hack and emoji font terms. `scripts/collect-licenses.ps1` regenerates this inventory without network access.
 
-Thirteen crate archives lack standalone license texts: clipboard-win, ecolor, eframe, egui, egui-winit, egui_glow, emath, epaint, gl_generator, khronos_api, profiling, zune-core and zune-jpeg. Their entries explicitly set `upstream_notice_review_required=true`. Declared license metadata is documented; complete upstream notice retrieval/review remains a publication gate. Do not interpret the inventory as legal clearance.
+Thirteen crate archives lack standalone license texts: clipboard-win, ecolor, eframe, egui, egui-winit, egui_glow, emath, epaint, gl_generator, khronos_api, profiling, zune-core and zune-jpeg. For release 1.1.0 (7 Dec 2026) their license texts were taken from the upstream repositories into `assets/upstream-licenses/` (each folder's `SOURCE.txt` gives the exact URL: egui at tag 0.31.1; clipboard-win, gl-rs and profiling at `master`; zune-image at `dev`), and `scripts/notices.ps1` adds them to `THIRD-PARTY-NOTICES.txt`, marked "license text from the upstream repository". The texts match each crate's declared license (MIT OR Apache-2.0; BSL-1.0 for clipboard-win; Apache-2.0 for gl_generator/khronos_api; MIT OR Apache-2.0 OR Zlib for zune). This is a best-effort notice record, not legal clearance.
 
 A complete cross-platform `cargo vendor --offline --locked` bundle was attempted and failed because android-activity 0.6.1 is not cached. No vendor bundle or working offline.toml is claimed. This Android-only dependency is not needed by the verified Windows target. For another build machine, fetch locked Windows dependencies first, or prepare a complete vendor bundle on a network-enabled host.
 
 WPD is supplied by Windows. Apple Devices/USB support must be installed separately when needed under Apple's terms; neither Apple software nor device data is redistributed. Rust, MSVC and Windows SDK are build-time prerequisites. The executable uses the static CRT build setting and launched without a Rust installation in its extracted folder.
 
-This is a local unpublished test candidate. Owner approval and completion of notice/hardware review are required before any publication.
+Release 1.1.0 is prepared locally and is not published by this project; the owner publishes it. Physical-device coverage is listed in VERIFICATION.md, VERIFICATION-1.1.md and VERIFICATION-MEDIA-REPAIR.md.
 
 ## Optional conversion in 1.1
 

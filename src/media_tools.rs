@@ -122,19 +122,21 @@ pub fn inspect(
             break;
         }
         progress(format!("{} / {} · {}", i + 1, items.len(), m.name));
-        let attempt = (|| -> io::Result<()> {
+        let mut attempt = || -> io::Result<()> {
             let temp = Scratch(scratch.join(format!(
                 "metadata-{}-{}",
                 crate::export::stamp(),
                 crate::export::safe_name(&m.name)
             )));
+            let mut expected = m.size;
             let (path, n, digest) = match &m.source {
                 Source::Local(p) => {
                     let (n, h) = hash(File::open(p)?, c)?;
                     (p.clone(), n, h)
                 }
                 _ => {
-                    let mut input = source::open(m)?;
+                    let (mut input, current_size) = source::open_sized(m)?;
+                    expected = current_size;
                     let mut output = File::create(&temp.0)?;
                     let mut h = Sha256::new();
                     let mut n = 0;
@@ -153,7 +155,7 @@ pub fn inspect(
                     (temp.0.clone(), n, format!("{:x}", h.finalize()))
                 }
             };
-            if m.size.is_some_and(|s| s != n) {
+            if expected.is_some_and(|s| s != n) {
                 return Err(io::Error::other(
                     "Incomplete source stream; refresh and retry.",
                 ));
@@ -179,8 +181,17 @@ pub fn inspect(
                 }
             }
             Ok(())
-        })();
-        match attempt {
+        };
+        let mut result = attempt();
+        if result
+            .as_ref()
+            .is_err_and(|e| e.kind() != io::ErrorKind::Interrupted)
+            && matches!(m.source, Source::Wpd { .. })
+            && !c.load(Ordering::Relaxed)
+        {
+            result = attempt();
+        }
+        match result {
             Ok(()) => out.checked += 1,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {
                 out.cancelled = true;

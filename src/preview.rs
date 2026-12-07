@@ -431,39 +431,51 @@ fn full_copy_poster(
     limit: u64,
 ) -> Result<egui::ColorImage, String> {
     use std::io::{Read, Write};
-    let size = media.size.filter(|n| *n > 0 && *n <= limit).ok_or(
-        "This file is too large for an automatic preview. Use Play or export it to view it.",
-    )?;
     let scratch = Scratch::new()?;
     let path = scratch.0.join(crate::export::safe_name(&media.name));
-    check(cancel)?;
-    let mut input = crate::source::open(media).map_err(|e| e.to_string())?;
-    let mut output = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    let mut total = 0;
-    let mut buffer = vec![0; 8 * 1024 * 1024];
-    loop {
+    let copy = || -> Result<(), String> {
         check(cancel)?;
-        let n = input.read(&mut buffer).map_err(|e| e.to_string())?;
-        if n == 0 {
-            break;
+        let (mut input, expected) = crate::source::open_sized(media).map_err(|e| e.to_string())?;
+        let size = expected.filter(|n| *n > 0 && *n <= limit).ok_or(
+            "This file is too large for an automatic preview. Use Play or export it to view it.",
+        )?;
+        // Each attempt truncates the private temporary file and starts at byte zero.
+        let mut output = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+        let mut total = 0;
+        let mut buffer = vec![0; 8 * 1024 * 1024];
+        loop {
+            check(cancel)?;
+            let n = input.read(&mut buffer).map_err(|e| e.to_string())?;
+            if n == 0 {
+                break;
+            }
+            total += n as u64;
+            if total > size {
+                return Err("Preview exceeds its current transfer size.".into());
+            }
+            output.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
         }
-        total += n as u64;
-        if total > size {
-            return Err("Preview exceeds its reported size.".into());
+        if total != size {
+            return Err("Incomplete preview copy. Unlock the device and retry.".into());
         }
-        output.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
-    }
-    if total != size {
-        return Err("Incomplete preview copy. Unlock the device and retry.".into());
-    }
-    drop(output);
-    drop(input);
-    check(cancel)?;
-    let local = Media {
-        source: crate::model::Source::Local(path),
-        ..media.clone()
+        Ok(())
     };
-    crate::source::local_poster(&local, 512)
+    let first = copy();
+    if first.is_err() && matches!(media.source, crate::model::Source::Wpd { .. }) {
+        check(cancel)?;
+        copy()?;
+    } else {
+        first?;
+    }
+    check(cancel)?;
+    // A missing decoder cannot be repaired by repeatedly downloading the same file.
+    crate::source::local_poster(
+        &Media {
+            source: crate::model::Source::Local(path),
+            ..media.clone()
+        },
+        512,
+    )
 }
 pub fn store(media: &Media, image: &egui::ColorImage) {
     if let Some(path) = cache_path(media) {

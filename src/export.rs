@@ -321,11 +321,10 @@ fn copy_one<F, P>(
     mut progress: P,
 ) -> io::Result<(Status, PathBuf, u64, String, String, Option<Receipt>)>
 where
-    F: FnMut() -> io::Result<Box<dyn Read>>,
+    F: FnMut() -> io::Result<(Box<dyn Read>, Option<u64>)>,
     P: FnMut(u64),
 {
     cancelled(cancel)?;
-    let expected = item.size;
     let temp = OwnedTemp(dest.join(format!(
         ".stillport-{}-{}.part",
         std::process::id(),
@@ -337,7 +336,7 @@ where
         .open(&temp.0)?;
     let timing = std::env::var_os("STILLPORT_TIMING").is_some();
     let t0 = std::time::Instant::now();
-    let mut input = open()?;
+    let (mut input, expected) = open()?;
     let t_open = t0.elapsed().as_millis();
     // The device read overlaps with the disk write and SHA-256 of the previous block:
     // a writer thread consumes filled buffers and hands them back for reuse.
@@ -406,7 +405,9 @@ where
             return Err(io::Error::other(format!("Incomplete stream: received {size} of {expected} expected bytes. Reconnect and retry.")));
         }
     }
-    let verification = if expected.is_some() {
+    let verification = if expected != item.size {
+        "Current USB transfer size matched; the library size was outdated or described another rendition. Exposed bytes and destination checked by SHA-256. Device-original fidelity unverified."
+    } else if expected.is_some() {
         "Reported size matched; exposed bytes and destination checked by SHA-256. Device-original fidelity unverified."
     } else {
         "Expected size unknown: clean stream end and saved SHA-256 checked, but source completeness and device-original fidelity remain unverified."
@@ -678,7 +679,7 @@ pub fn export<P: FnMut(Progress)>(
                 &cancel,
                 attempt,
                 &mut actual_destination,
-                || source::open(item),
+                || source::open_sized(item),
                 |bytes| {
                     progress(Progress {
                         completed: index,
@@ -699,12 +700,16 @@ pub fn export<P: FnMut(Progress)>(
                     outcome.status = status;
                     outcome.destination = path.display().to_string();
                     outcome.bytes = size;
-                    outcome.completeness = if item.size.is_some() {
-                        "Reported size matched"
-                    } else {
-                        "Unknown expected size; source completeness unverified"
-                    }
-                    .into();
+                    outcome.completeness =
+                        if reason.contains("Current USB transfer size matched") {
+                            outcome.expected_size = Some(size);
+                            "Current transfer size matched; listing size differed"
+                        } else if item.size.is_some() {
+                            "Reported size matched"
+                        } else {
+                            "Unknown expected size; source completeness unverified"
+                        }
+                        .into();
                     outcome.sha256 = Some(hash);
                     outcome.reason = reason;
                     break;
@@ -1059,12 +1064,50 @@ mod tests {
             &AtomicBool::new(false),
             1,
             &mut actual,
-            || Ok(Box::new(Broken(false))),
+            || Ok((Box::new(Broken(false)), None)),
             |_| {},
         );
         assert!(r.is_err());
         assert!(receipts.is_empty());
         assert_eq!(fs::read_dir(dst.path()).unwrap().count(), 0);
+    }
+    #[test]
+    fn current_usb_size_handles_both_smaller_and_larger_renditions() {
+        for listing in [5, 5000] {
+            let src = tempfile::tempdir().unwrap();
+            let dst = tempfile::tempdir().unwrap();
+            let bytes = b"SAMPLE complete transferred photo";
+            let mut m = item(src.path(), "rendition.jpg", bytes);
+            let path = src.path().join("rendition.jpg");
+            m.size = Some(listing);
+            m.source = crate::model::Source::Wpd {
+                device: "fixture".into(),
+                object: "one".into(),
+                persistent: Some("id".into()),
+            };
+            let mut receipts = Vec::new();
+            let mut actual = PathBuf::new();
+            let result = copy_one(
+                &m,
+                dst.path(),
+                &history_directory(dst.path()).unwrap(),
+                Mode::Selected,
+                &mut receipts,
+                &AtomicBool::new(false),
+                1,
+                &mut actual,
+                || Ok((Box::new(File::open(&path)?), Some(bytes.len() as u64))),
+                |_| {},
+            )
+            .unwrap();
+            assert_eq!(result.0, Status::Copied);
+            assert_eq!(fs::read(&result.1).unwrap(), bytes);
+            assert_eq!(
+                hash_file(&result.1, &AtomicBool::new(false)).unwrap(),
+                (bytes.len() as u64, result.3)
+            );
+            assert!(result.4.contains("library size was outdated"));
+        }
     }
     #[test]
     fn premature_zero_byte_device_read_leaves_no_file_or_receipt() {
@@ -1089,7 +1132,7 @@ mod tests {
             &AtomicBool::new(false),
             1,
             &mut actual,
-            || Ok(Box::new(Stalled)),
+            || Ok((Box::new(Stalled), Some(100))),
             |_| {},
         );
         assert!(result

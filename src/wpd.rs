@@ -417,6 +417,8 @@ struct DeviceReader {
     received: u64,
     expected: Option<u64>,
     buffer: Vec<u8>,
+    fallback_device: Option<String>,
+    failed: bool,
     buffered: usize,
     position: usize,
     // Fields drop in declaration order, so COM remains initialized until objects are released.
@@ -428,6 +430,13 @@ impl Drop for DeviceReader {
         // End an early/cancelled read before the transport lock lets another transfer
         // start; the cached session is dropped too, so the next file starts clean.
         if !self.eof {
+            if let Some(id) = self.fallback_device.as_ref().filter(|_| self.failed) {
+                NATIVE_READS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get_or_insert_with(HashSet::new)
+                    .insert(id.clone());
+            }
             unsafe {
                 let _ = self.device.Cancel();
             }
@@ -443,10 +452,12 @@ impl DeviceReader {
                 .Read(target.cast(), capacity as u32, Some(&mut count))
         };
         hr.ok().map_err(|e| {
+            self.failed = true;
             reset_session();
             io::Error::other(access_error(e))
         })?;
         if count as usize > capacity {
+            self.failed = true;
             return Err(io::Error::other("Invalid device byte count."));
         }
         self.received += count as u64;
@@ -455,7 +466,10 @@ impl DeviceReader {
             self.expected,
             hr == windows::Win32::Foundation::S_FALSE,
             count as usize,
-        )?;
+        )
+        .inspect_err(|_| {
+            self.failed = true;
+        })?;
         Ok(count as usize)
     }
 }
@@ -470,7 +484,7 @@ impl Read for DeviceReader {
             }
             // Large caller buffers receive device data directly, without a copy.
             if buffer.len() >= self.buffer.len() {
-                let cap = buffer.len().min(16 * 1024 * 1024);
+                let cap = buffer.len().min(self.buffer.len());
                 return self.fill(buffer.as_mut_ptr(), cap);
             }
             let (ptr, cap) = (self.buffer.as_mut_ptr(), self.buffer.len());
@@ -551,6 +565,17 @@ pub fn open(
     persistent: Option<&str>,
     thumbnail: bool,
 ) -> io::Result<Box<dyn Read>> {
+    open_sized(id, object, persistent, thumbnail, None).map(|(reader, _)| reader)
+}
+// After a failed/abandoned original, retry using the driver's own buffer size.
+static NATIVE_READS: std::sync::Mutex<Option<HashSet<String>>> = std::sync::Mutex::new(None);
+pub fn open_sized(
+    id: &str,
+    object: &str,
+    persistent: Option<&str>,
+    thumbnail: bool,
+    listing: Option<u64>,
+) -> io::Result<(Box<dyn Read>, Option<u64>)> {
     let stream_guard = DEVICE_STREAM_LOCK.lock().map_err(|_| {
         io::Error::other("Device reader stopped unexpectedly. Restart the app and reconnect.")
     })?;
@@ -559,22 +584,38 @@ pub fn open(
     // have been relocked or replugged, or the cached session may have gone stale).
     let mut last = None;
     for fresh in [false, true] {
+        let native = !thumbnail
+            && NATIVE_READS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|ids| ids.contains(id));
         match unsafe { start_stream(id, object, persistent, thumbnail, fresh) } {
             Ok((stream, device, expected, optimal)) => {
                 LAST_OPTIMAL.store(optimal, Ordering::Relaxed);
-                let size = read_size(optimal)?;
-                return Ok(Box::new(DeviceReader {
-                    stream,
-                    device,
-                    eof: expected == Some(0),
-                    received: 0,
+                let size = if native {
+                    crate::stream::buffer_size(optimal)?
+                } else {
+                    read_size(optimal)?
+                };
+                let expected = crate::stream::resource_size(expected, None, listing);
+                return Ok((
+                    Box::new(DeviceReader {
+                        stream,
+                        device,
+                        eof: expected == Some(0),
+                        received: 0,
+                        expected,
+                        buffer: vec![0; size],
+                        fallback_device: (!thumbnail).then(|| id.to_string()),
+                        failed: false,
+                        buffered: 0,
+                        position: 0,
+                        _apartment: apartment,
+                        _stream_guard: stream_guard,
+                    }),
                     expected,
-                    buffer: vec![0; size],
-                    buffered: 0,
-                    position: 0,
-                    _apartment: apartment,
-                    _stream_guard: stream_guard,
-                }));
+                ));
             }
             Err(e) => {
                 let identity = e.kind() == io::ErrorKind::NotFound;
@@ -630,6 +671,12 @@ unsafe fn start_stream(
         .GetStream(PCWSTR(object.as_ptr()), &key, 0, &mut optimal, &mut stream)
         .map_err(|e| io::Error::other(access_error(e)))?;
     let stream = stream.ok_or_else(|| io::Error::other("Windows returned no resource stream."))?;
+    let mut stat = windows::Win32::System::Com::STATSTG::default();
+    let stat_size = stream
+        .Stat(&mut stat, windows::Win32::System::Com::STATFLAG_NONAME)
+        .ok()
+        .map(|_| stat.cbSize);
+    let expected = crate::stream::resource_size(stat_size, expected, None);
     Ok((stream, s.device.clone(), expected, optimal))
 }
 /// Read up to `len` bytes starting at `offset` of a file's original resource, seeking

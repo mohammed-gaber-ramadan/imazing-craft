@@ -123,6 +123,10 @@ impl Preferences {
             egui::Stroke::new(2_f32, Color32::from_rgb(103, 148, 244));
         style.visuals.widgets.noninteractive.corner_radius = egui::CornerRadius::same(7);
         style.visuals.widgets.open.corner_radius = egui::CornerRadius::same(7);
+        style.spacing.scroll = egui::style::ScrollStyle::solid();
+        style.spacing.scroll.bar_width = 10.;
+        style.spacing.scroll.foreground_color = true;
+        style.spacing.scroll.handle_min_length = 40.;
         style.spacing.item_spacing = Vec2::new(10., 10.);
         style.spacing.button_padding = Vec2::new(14., 9.);
         style

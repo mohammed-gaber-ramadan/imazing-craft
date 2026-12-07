@@ -2,7 +2,7 @@
 
 A local Windows 11 x64 media workspace for iPhone and iPad, with an original interface inspired by modern desktop device managers.
 
-## Version 1.1 candidate: media tools
+## Version 1.1: media tools
 
 The existing albums, previews, English/Arabic settings, collision handling, verified exports, retries and installer remain available. Original-only exports keep the existing optimised path. Nothing is published automatically.
 
@@ -16,7 +16,7 @@ Inspection uses temporary local space for one USB item at a time; large videos c
 
 HEIC conversion uses installed Windows WIC codecs (HEIF Image Extensions, and a compatible HEVC decoder where required). No codec is downloaded or bundled. Photos above 60 megapixels fail conversion safely while retaining originals. JPEG output is quality 92, with EXIF orientation applied; originals retain metadata. Compatible copies are lossy and may omit HDR, depth, edits, metadata and Live Photo playback. Video conversion requires a separately supplied local FFmpeg executable with libx264 and AAC; choose it in the export dialog. FFmpeg is never downloaded, launched through a shell, or shipped with this app. Converted MP4 files are fully decoded for validation before the verified copier saves them; conversion and validation are cancellable.
 
-See [upgrade verification](docs/VERIFICATION-1.1.md) for tested coverage, limitations and the candidate package. The full backup explorer remains the next milestone.
+See [upgrade verification](docs/VERIFICATION-1.1.md) and [media reliability fixes](docs/VERIFICATION-MEDIA-REPAIR.md) for tested coverage and limitations, and [release notes](docs/RELEASE-NOTES-1.1.0.md) for this release. The full backup explorer remains the next milestone.
 
 ## Browse and export
 
@@ -40,12 +40,12 @@ Catalogs are snapshots of the backup date. Unmatched/iCloud-only items are count
 
 Sample albums contain clearly labeled generated illustrations. They do not establish device compatibility.
 
-## Prior release 1.0.0
+## Making a release
 
-`scripts\make-release.ps1` regenerates the third-party notices, runs `build.cmd` (format check, all tests, optimised build) and writes to `dist\`:
+`scripts\make-release.ps1` regenerates the third-party notices, runs `build.cmd` (format check, all tests, optimised build) and writes to `dist\<version>\` (earlier versions' folders are kept):
 
-- `iMazingCraft-1.0.0-Setup-win-x64.exe` — per-user setup (no administrator rights): installs to `%LOCALAPPDATA%\Programs\iMazing Craft`, adds Start menu and desktop shortcuts and a Settings > Apps uninstall entry. The setup is the program itself: any copy whose file name contains "Setup" installs; `--install` and `/S` (silent) also work, and `iMazingCraft.exe --uninstall [/S]` removes it while keeping settings and export history.
-- `iMazingCraft-1.0.0-portable-win-x64.zip` — `iMazingCraft.exe`, README, LICENSE and THIRD-PARTY-NOTICES; runs from any folder after extraction.
+- `iMazingCraft-<version>-Setup-win-x64.exe` — per-user setup (no administrator rights): installs to `%LOCALAPPDATA%\Programs\iMazing Craft`, adds Start menu and desktop shortcuts and a Settings > Apps uninstall entry. The setup is the program itself: any copy whose file name contains "Setup" installs; `--install` and `/S` (silent) also work, and `iMazingCraft.exe --uninstall [/S]` removes it while keeping settings and export history.
+- `iMazingCraft-<version>-portable-win-x64.zip` — `iMazingCraft.exe`, README, LICENSE and THIRD-PARTY-NOTICES; runs from any folder after extraction.
 - `SHA256SUMS.txt` and `README.txt`.
 
 The script checks that the extracted portable program and a setup run into a scratch folder both start, draw their window and report the version. The version comes from `Cargo.toml`; it appears in the window title, the sidebar, Help > About, `--version` and the Windows file properties.
@@ -70,6 +70,6 @@ If Craft Anything cannot find Cargo, close all Craft Anything windows and reopen
 
 Read-only WPD device discovery, listing, one JPEG preview and a photo plus companion export were tested on the connected iPhone. iPad, multi-device behavior, disconnect/reconnect, independent original-file comparison, true Live Photo relationships and full video export remain unverified. Backup membership parsing is covered by SQLite fixtures; an owner-supplied physical-device backup is still needed for end-to-end album verification.
 
-Encrypted backup decryption, general backup browsing, backup creation and restore are not implemented. The new conversion options are described above. Thirteen existing upstream notice-text reviews remain before public distribution.
+Encrypted backup decryption, general backup browsing, backup creation and restore are not implemented. The new conversion options are described above. Licence texts for the thirteen crates that ship without one were taken from their upstream repositories (see docs/DEPENDENCIES.md).
 
 Temporary sample/preview/catalog files are removed on exit where Windows permits. After a crash, close iMazing Craft and viewers before removing only owned `.stillport-*.part` files or temporary iMazing Craft folders. Keep source files and receipts. Damaged receipt histories block the destination and require diagnosis or a different destination.

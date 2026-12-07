@@ -98,6 +98,8 @@ pub(crate) fn decode(data: Vec<u8>, max: u32) -> Result<egui::ColorImage, String
 pub struct Stillport {
     preferences: Preferences,
     show_tools: bool,
+    tools_list_view: bool,
+    attention_page: usize,
     inspecting: bool,
     inspect_cancel: Arc<AtomicBool>,
     inspect_progress: String,
@@ -228,6 +230,8 @@ impl Stillport {
         let temp = fs::create_dir(&temp_path).ok().map(|_| TempRoot(temp_path));
         let mut app = Self {
             show_tools: false,
+            tools_list_view: false,
+            attention_page: 0,
             inspecting: false,
             inspect_cancel: Arc::new(AtomicBool::new(false)),
             inspect_progress: String::new(),
@@ -558,6 +562,34 @@ impl Stillport {
                                 }
                             }
                             if let Some(scene) = &self.capture_scene {
+                                if scene.contains("tools-videos") {
+                                    let fixtures: Vec<_> = self
+                                        .items
+                                        .iter()
+                                        .take(8)
+                                        .enumerate()
+                                        .map(|(i, m)| {
+                                            let mut video = m.clone();
+                                            video.key = format!("sample-video-{i}");
+                                            video.name = format!("SAMPLE_VIDEO_{:02}.MP4", i + 1);
+                                            video.kind = Kind::Video;
+                                            video.size = Some((180 - i as u64 * 17) * 1024 * 1024);
+                                            if let Ok(image) = source::local_poster(m, 512) {
+                                                self.textures.insert(
+                                                    video.key.clone(),
+                                                    ctx.load_texture(
+                                                        &video.key,
+                                                        image,
+                                                        egui::TextureOptions::LINEAR,
+                                                    ),
+                                                );
+                                            }
+                                            video
+                                        })
+                                        .collect();
+                                    self.items.extend(fixtures);
+                                    self.tools_list_view = scene.contains("list");
+                                }
                                 if scene.contains("media") || scene.contains("list") {
                                     self.album_overview = false;
                                     self.preview = self
@@ -759,7 +791,7 @@ impl Stillport {
     }
     fn request_thumb(&mut self, item: &Media) {
         self.thumb_seen.insert(item.key.clone(), self.preview_frame);
-        if self.exporting {
+        if self.exporting || self.inspecting {
             return;
         }
         // A failed poster is retried automatically a few times with growing pauses:
@@ -1673,7 +1705,17 @@ impl Stillport {
                         (Filter::Sidecars, "Sidecars"),
                     ] {
                         if ui
-                            .add(egui::Button::new(tr(label)).selected(self.filter == filter))
+                            .add(
+                                egui::Button::new(RichText::new(tr(label)).color(
+                                    if self.filter == filter {
+                                        Color32::WHITE
+                                    } else {
+                                        ui.visuals().text_color()
+                                    },
+                                ))
+                                .selected(self.filter == filter)
+                                .corner_radius(7),
+                            )
                             .clicked()
                         {
                             self.filter = filter;
@@ -1857,7 +1899,7 @@ impl Stillport {
                 && visible
                     .iter()
                     .all(|i| self.selected.contains(&self.items[*i].key));
-            if ui.checkbox(&mut all, tr("Select all shown")).changed() {
+            if check_option(ui, &mut all, tr("Select all shown")).changed() {
                 for i in &visible {
                     if all {
                         self.selected.insert(self.items[*i].key.clone());
@@ -1882,7 +1924,6 @@ impl Stillport {
             }
         });
         ui.add_space(4.);
-        let height = (ui.available_height() - 8.).max(70.);
         if visible.is_empty() {
             ui.add_space(30.);
             ui.heading(tr("No matching files"));
@@ -1895,154 +1936,150 @@ impl Stillport {
                 .max(1.) as usize;
             let width = (ui.available_width() - 10. * (columns - 1) as f32) / columns as f32;
             let row_height = width * 0.72 + 64.;
-            egui::ScrollArea::vertical()
-                .id_salt("gallery")
-                .auto_shrink([false, false])
-                .max_height(height)
-                .show_rows(
-                    ui,
-                    row_height,
-                    visible.len().div_ceil(columns),
-                    |ui, range| {
-                        for row in range {
-                            ui.horizontal(|ui| {
-                                for col in 0..columns {
-                                    let Some(i) = visible.get(row * columns + col) else {
-                                        break;
-                                    };
-                                    let m = self.items[*i].clone();
-                                    self.request_thumb(&m);
-                                    let selected = self.selected.contains(&m.key);
-                                    let focused = self.preview.as_ref() == Some(&m.key);
-                                    let (rect, response) = ui.allocate_exact_size(
-                                        Vec2::new(width, row_height - 10.),
-                                        egui::Sense::click(),
-                                    );
-                                    let p = ui.painter();
-                                    p.rect_filled(rect, 10., surface(ui));
-                                    p.rect_stroke(
-                                        rect,
-                                        10.,
-                                        egui::Stroke::new(
-                                            if selected || focused {
-                                                2.0_f32
-                                            } else {
-                                                1.0_f32
-                                            },
-                                            if selected || focused {
-                                                TEAL
-                                            } else {
-                                                border(ui)
-                                            },
-                                        ),
-                                        egui::StrokeKind::Inside,
-                                    );
-                                    let image_rect = egui::Rect::from_min_size(
-                                        rect.min + Vec2::splat(5.),
-                                        Vec2::new(width - 10., width * 0.72 - 5.),
-                                    );
-                                    p.rect_filled(image_rect, 7., placeholder(ui));
-                                    if let Some(t) = self.textures.get(&m.key) {
-                                        paint_image(p, t, image_rect, false);
-                                    } else {
-                                        p.text(
-                                            image_rect.center() - Vec2::new(0., 10.),
-                                            egui::Align2::CENTER_CENTER,
-                                            if m.kind == Kind::Video {
-                                                "▶"
-                                            } else {
-                                                m.name.rsplit('.').next().unwrap_or("PHOTO")
-                                            },
-                                            egui::FontId::proportional(19.),
-                                            muted(ui),
-                                        );
-                                        p.text(
-                                            image_rect.center() + Vec2::new(0., 18.),
-                                            egui::Align2::CENTER_CENTER,
-                                            tr(if self.thumb_errors.contains_key(&m.key) {
-                                                "Preview unavailable"
-                                            } else {
-                                                "Loading preview…"
-                                            }),
-                                            egui::FontId::proportional(10.),
-                                            muted(ui),
-                                        );
-                                    }
-                                    if m.kind == Kind::Video {
-                                        let badge = egui::Rect::from_min_size(
-                                            image_rect.right_bottom() - Vec2::new(65., 25.),
-                                            Vec2::new(60., 20.),
-                                        );
-                                        p.rect_filled(badge, 5., Color32::from_black_alpha(170));
-                                        p.text(
-                                            badge.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            tr("▶ Video"),
-                                            egui::FontId::proportional(10.),
-                                            Color32::WHITE,
-                                        );
-                                    }
-                                    let check = egui::Rect::from_min_size(
-                                        rect.min + Vec2::splat(12.),
-                                        Vec2::splat(21.),
-                                    );
-                                    paint_checkbox(p, check, selected, false);
-                                    let name = display(&m.name);
-                                    let galley = p.layout_no_wrap(
-                                        name,
-                                        egui::FontId::proportional(13.),
-                                        ui.visuals().text_color(),
-                                    );
-                                    p.with_clip_rect(egui::Rect::from_min_size(
-                                        egui::pos2(rect.left() + 11., image_rect.bottom() + 7.),
-                                        Vec2::new(width - 22., 20.),
-                                    ))
-                                    .galley(
-                                        egui::pos2(rect.left() + 11., image_rect.bottom() + 8.),
-                                        galley,
-                                        ui.visuals().text_color(),
+            virtual_rows(
+                ui,
+                row_height - 10.,
+                visible.len().div_ceil(columns),
+                |ui, range| {
+                    for row in range {
+                        ui.horizontal(|ui| {
+                            for col in 0..columns {
+                                let Some(i) = visible.get(row * columns + col) else {
+                                    break;
+                                };
+                                let m = self.items[*i].clone();
+                                self.request_thumb(&m);
+                                let selected = self.selected.contains(&m.key);
+                                let focused = self.preview.as_ref() == Some(&m.key);
+                                let (rect, response) = ui.allocate_exact_size(
+                                    Vec2::new(width, row_height - 10.),
+                                    egui::Sense::click(),
+                                );
+                                let p = ui.painter();
+                                p.rect_filled(rect, 10., surface(ui));
+                                p.rect_stroke(
+                                    rect,
+                                    10.,
+                                    egui::Stroke::new(
+                                        if selected || focused {
+                                            2.0_f32
+                                        } else {
+                                            1.0_f32
+                                        },
+                                        if selected || focused {
+                                            TEAL
+                                        } else {
+                                            border(ui)
+                                        },
+                                    ),
+                                    egui::StrokeKind::Inside,
+                                );
+                                let image_rect = egui::Rect::from_min_size(
+                                    rect.min + Vec2::splat(5.),
+                                    Vec2::new(width - 10., width * 0.72 - 5.),
+                                );
+                                p.rect_filled(image_rect, 7., placeholder(ui));
+                                if let Some(t) = self.textures.get(&m.key) {
+                                    paint_image(p, t, image_rect, false);
+                                } else {
+                                    p.text(
+                                        image_rect.center() - Vec2::new(0., 10.),
+                                        egui::Align2::CENTER_CENTER,
+                                        if m.kind == Kind::Video {
+                                            "▶"
+                                        } else {
+                                            m.name.rsplit('.').next().unwrap_or("PHOTO")
+                                        },
+                                        egui::FontId::proportional(19.),
+                                        muted(ui),
                                     );
                                     p.text(
-                                        egui::pos2(rect.left() + 11., image_rect.bottom() + 38.),
-                                        egui::Align2::LEFT_CENTER,
-                                        format!(
-                                            "{} · {}",
-                                            self.media_kind(&m),
-                                            m.size
-                                                .map(model::bytes)
-                                                .unwrap_or_else(|| tr("Unknown size"))
-                                        ),
+                                        image_rect.center() + Vec2::new(0., 18.),
+                                        egui::Align2::CENTER_CENTER,
+                                        tr(if self.thumb_errors.contains_key(&m.key) {
+                                            "Preview unavailable"
+                                        } else {
+                                            "Loading preview…"
+                                        }),
                                         egui::FontId::proportional(10.),
                                         muted(ui),
                                     );
-                                    if response.clicked() {
-                                        if response
-                                            .interact_pointer_pos()
-                                            .is_some_and(|p| check.contains(p))
-                                            || ui.input(|i| i.modifiers.ctrl)
-                                        {
-                                            if !self.selected.remove(&m.key) {
-                                                self.selected.insert(m.key.clone());
-                                            }
-                                        } else {
-                                            self.preview = Some(m.key.clone());
-                                        }
-                                    }
-                                    if response.double_clicked() {
-                                        self.preview = Some(m.key.clone());
-                                        self.fullscreen = true;
-                                    }
-                                    response.on_hover_text(format!(
-                                        "{}\n{}\n{}",
-                                        display(&m.name),
-                                        display(&m.folder),
-                                        tr("Click to inspect · Double-click for large preview")
-                                    ));
                                 }
-                            });
-                        }
-                    },
-                );
+                                if m.kind == Kind::Video {
+                                    let badge = egui::Rect::from_min_size(
+                                        image_rect.right_bottom() - Vec2::new(65., 25.),
+                                        Vec2::new(60., 20.),
+                                    );
+                                    p.rect_filled(badge, 5., Color32::from_black_alpha(170));
+                                    p.text(
+                                        badge.center(),
+                                        egui::Align2::CENTER_CENTER,
+                                        tr("▶ Video"),
+                                        egui::FontId::proportional(10.),
+                                        Color32::WHITE,
+                                    );
+                                }
+                                let check = egui::Rect::from_min_size(
+                                    rect.min + Vec2::splat(12.),
+                                    Vec2::splat(21.),
+                                );
+                                paint_checkbox(p, check, selected, false);
+                                let name = display(&m.name);
+                                let galley = p.layout_no_wrap(
+                                    name,
+                                    egui::FontId::proportional(13.),
+                                    ui.visuals().text_color(),
+                                );
+                                p.with_clip_rect(egui::Rect::from_min_size(
+                                    egui::pos2(rect.left() + 11., image_rect.bottom() + 7.),
+                                    Vec2::new(width - 22., 20.),
+                                ))
+                                .galley(
+                                    egui::pos2(rect.left() + 11., image_rect.bottom() + 8.),
+                                    galley,
+                                    ui.visuals().text_color(),
+                                );
+                                p.text(
+                                    egui::pos2(rect.left() + 11., image_rect.bottom() + 38.),
+                                    egui::Align2::LEFT_CENTER,
+                                    format!(
+                                        "{} · {}",
+                                        self.media_kind(&m),
+                                        m.size
+                                            .map(model::bytes)
+                                            .unwrap_or_else(|| tr("Unknown size"))
+                                    ),
+                                    egui::FontId::proportional(10.),
+                                    muted(ui),
+                                );
+                                if response.clicked() {
+                                    if response
+                                        .interact_pointer_pos()
+                                        .is_some_and(|p| check.contains(p))
+                                        || ui.input(|i| i.modifiers.ctrl)
+                                    {
+                                        if !self.selected.remove(&m.key) {
+                                            self.selected.insert(m.key.clone());
+                                        }
+                                    } else {
+                                        self.preview = Some(m.key.clone());
+                                    }
+                                }
+                                if response.double_clicked() {
+                                    self.preview = Some(m.key.clone());
+                                    self.fullscreen = true;
+                                }
+                                response.on_hover_text(format!(
+                                    "{}\n{}\n{}",
+                                    display(&m.name),
+                                    display(&m.folder),
+                                    tr("Click to inspect · Double-click for large preview")
+                                ));
+                            }
+                        });
+                    }
+                },
+            );
         }
     }
     /// Fixed-height rows with aligned columns; fills the space left in the window.
@@ -2139,122 +2176,117 @@ impl Stillport {
                 );
         }
         ui.add_space(4.);
-        egui::ScrollArea::vertical()
-            .id_salt("media_list")
-            .auto_shrink([false, false])
-            .max_height(ui.available_height().max(1.))
-            .show_rows(ui, ROW, visible.len(), |ui, range| {
-                for row in range {
-                    let m = self.items[visible[row]].clone();
-                    self.request_thumb(&m);
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(total, ROW), egui::Sense::click());
-                    let card = rect.shrink2(Vec2::new(0., 2.));
-                    let selected = self.selected.contains(&m.key);
-                    let focused = self.preview.as_ref() == Some(&m.key);
-                    let p = ui.painter();
-                    p.rect_filled(card, 8., surface(ui));
-                    if selected || focused || response.hovered() {
-                        p.rect_stroke(
-                            card,
-                            8.,
-                            egui::Stroke::new(
-                                if selected || focused {
-                                    1.5_f32
-                                } else {
-                                    1.0_f32
-                                },
-                                if selected || focused {
-                                    TEAL
-                                } else {
-                                    border(ui)
-                                },
-                            ),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    let cells = spans(card);
-                    let check_cell = cells[0];
-                    let check = egui::Rect::from_center_size(check_cell.center(), Vec2::splat(20.));
-                    let hover_check = response
-                        .hover_pos()
-                        .is_some_and(|pos| check_cell.contains(pos));
-                    paint_checkbox(p, check, selected, hover_check);
-                    let thumb =
-                        egui::Rect::from_center_size(cells[1].center(), Vec2::new(54., 42.));
-                    p.rect_filled(thumb, 5., placeholder(ui));
-                    if let Some(t) = self.textures.get(&m.key) {
-                        paint_image(p, t, thumb, true);
-                    } else {
-                        p.text(
-                            thumb.center(),
-                            egui::Align2::CENTER_CENTER,
-                            if m.kind == Kind::Video {
-                                "▶"
-                            } else if self.thumb_errors.contains_key(&m.key) {
-                                "—"
+        virtual_rows(ui, ROW, visible.len(), |ui, range| {
+            for row in range {
+                let m = self.items[visible[row]].clone();
+                self.request_thumb(&m);
+                let (rect, response) =
+                    ui.allocate_exact_size(Vec2::new(total, ROW), egui::Sense::click());
+                let card = rect.shrink2(Vec2::new(0., 2.));
+                let selected = self.selected.contains(&m.key);
+                let focused = self.preview.as_ref() == Some(&m.key);
+                let p = ui.painter();
+                p.rect_filled(card, 8., surface(ui));
+                if selected || focused || response.hovered() {
+                    p.rect_stroke(
+                        card,
+                        8.,
+                        egui::Stroke::new(
+                            if selected || focused {
+                                1.5_f32
                             } else {
-                                "…"
+                                1.0_f32
                             },
-                            egui::FontId::proportional(13.),
-                            muted(ui),
-                        );
-                    }
-                    for (r, c) in cells.iter().zip(columns.iter()).skip(2) {
-                        let (text, strong) = match c.0 {
-                            "Filename" => (display(&m.name), true),
-                            "Media type" => (self.media_kind(&m), false),
-                            "Size" => (
-                                m.size
-                                    .map(model::bytes)
-                                    .unwrap_or_else(|| tr("Unknown size")),
-                                false,
-                            ),
-                            "Storage folder" => (display(&m.folder), false),
-                            _ => (
-                                m.sort_date()
-                                    .map(model::date_label)
-                                    .unwrap_or_else(|| tr("Unknown")),
-                                false,
-                            ),
-                        };
-                        p.with_clip_rect(r.shrink2(Vec2::new(4., 0.))).text(
-                            text_at(*r),
-                            align,
-                            text,
-                            egui::FontId::proportional(if strong { 13. } else { 12. }),
-                            if strong {
-                                ui.visuals().text_color()
+                            if selected || focused {
+                                TEAL
                             } else {
-                                muted(ui)
+                                border(ui)
                             },
-                        );
-                    }
-                    if response.clicked() {
-                        if response
-                            .interact_pointer_pos()
-                            .is_some_and(|p| check_cell.contains(p))
-                            || ui.input(|i| i.modifiers.ctrl)
-                        {
-                            if !self.selected.remove(&m.key) {
-                                self.selected.insert(m.key.clone());
-                            }
-                        } else {
-                            self.preview = Some(m.key.clone());
-                        }
-                    }
-                    if response.double_clicked() {
-                        self.preview = Some(m.key.clone());
-                        self.fullscreen = true;
-                    }
-                    response.on_hover_text(format!(
-                        "{}\n{}\n{}",
-                        display(&m.name),
-                        display(&m.folder),
-                        tr("Click to inspect · Double-click for large preview")
-                    ));
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
                 }
-            });
+                let cells = spans(card);
+                let check_cell = cells[0];
+                let check = egui::Rect::from_center_size(check_cell.center(), Vec2::splat(20.));
+                let hover_check = response
+                    .hover_pos()
+                    .is_some_and(|pos| check_cell.contains(pos));
+                paint_checkbox(p, check, selected, hover_check);
+                let thumb = egui::Rect::from_center_size(cells[1].center(), Vec2::new(54., 42.));
+                p.rect_filled(thumb, 5., placeholder(ui));
+                if let Some(t) = self.textures.get(&m.key) {
+                    paint_image(p, t, thumb, true);
+                } else {
+                    p.text(
+                        thumb.center(),
+                        egui::Align2::CENTER_CENTER,
+                        if m.kind == Kind::Video {
+                            "▶"
+                        } else if self.thumb_errors.contains_key(&m.key) {
+                            "—"
+                        } else {
+                            "…"
+                        },
+                        egui::FontId::proportional(13.),
+                        muted(ui),
+                    );
+                }
+                for (r, c) in cells.iter().zip(columns.iter()).skip(2) {
+                    let (text, strong) = match c.0 {
+                        "Filename" => (display(&m.name), true),
+                        "Media type" => (self.media_kind(&m), false),
+                        "Size" => (
+                            m.size
+                                .map(model::bytes)
+                                .unwrap_or_else(|| tr("Unknown size")),
+                            false,
+                        ),
+                        "Storage folder" => (display(&m.folder), false),
+                        _ => (
+                            m.sort_date()
+                                .map(model::date_label)
+                                .unwrap_or_else(|| tr("Unknown")),
+                            false,
+                        ),
+                    };
+                    p.with_clip_rect(r.shrink2(Vec2::new(4., 0.))).text(
+                        text_at(*r),
+                        align,
+                        text,
+                        egui::FontId::proportional(if strong { 13. } else { 12. }),
+                        if strong {
+                            ui.visuals().text_color()
+                        } else {
+                            muted(ui)
+                        },
+                    );
+                }
+                if response.clicked() {
+                    if response
+                        .interact_pointer_pos()
+                        .is_some_and(|p| check_cell.contains(p))
+                        || ui.input(|i| i.modifiers.ctrl)
+                    {
+                        if !self.selected.remove(&m.key) {
+                            self.selected.insert(m.key.clone());
+                        }
+                    } else {
+                        self.preview = Some(m.key.clone());
+                    }
+                }
+                if response.double_clicked() {
+                    self.preview = Some(m.key.clone());
+                    self.fullscreen = true;
+                }
+                response.on_hover_text(format!(
+                    "{}\n{}\n{}",
+                    display(&m.name),
+                    display(&m.folder),
+                    tr("Click to inspect · Double-click for large preview")
+                ));
+            }
+        });
     }
     fn preview_panel(&mut self, ctx: &egui::Context) {
         let Some(m) = self
@@ -2299,7 +2331,7 @@ impl Stillport {
                 } else {
                     detail(ui,&tr("Capture date"),&tr("Unknown - metadata unavailable"));
                 }
-                if let Some(e)=self.thumb_errors.get(&m.key){ui.label(RichText::new(crate::preferences::export_message(e)).size(11.).color(muted(ui)));if ui.small_button(tr("Retry preview")).clicked(){self.thumb_errors.remove(&m.key);self.thumb_failures.remove(&m.key);self.preview_attempted.remove(&m.key);self.request_thumb(&m);}}
+                if let Some(e)=self.thumb_errors.get(&m.key){hint(ui,"Preview needs attention", DEVICE_RECOVERY);ui.label(RichText::new(crate::preferences::export_message(e)).size(12.).color(muted(ui)));if ui.small_button(tr("Retry preview")).clicked(){self.thumb_errors.remove(&m.key);self.thumb_failures.remove(&m.key);self.preview_attempted.remove(&m.key);self.request_thumb(&m);}}
                 if m.sample{ui.label(RichText::new(tr("Generated sample")).color(TEAL));}
             });
             ui.add_space(12.);
@@ -2421,14 +2453,14 @@ impl Stillport {
         let before = serde_json::to_string(&self.preferences).unwrap_or_default();
         egui::ScrollArea::vertical().show(ui,|ui|{
             settings_section(ui,"Appearance","Make iMazing Craft feel at home.",|ui|{
-                ui.horizontal_wrapped(|ui|{for(theme,label)in[(Theme::Light,"Light"),(Theme::Dark,"Dark"),(Theme::System,"System")]{ui.selectable_value(&mut self.preferences.theme,theme,tr(label));}});
+                ui.horizontal_wrapped(|ui|{for(theme,label)in[(Theme::Light,"Light"),(Theme::Dark,"Dark"),(Theme::System,"System")]{radio_choice(ui, &mut self.preferences.theme, theme, &tr(label));}});
                 ui.add_space(16.);
                 ui.label(RichText::new(tr("Media thumbnail size")).strong());
                 ui.label(RichText::new(tr("Changes photo and video tile size in All media grid view. Larger tiles show more detail; smaller tiles fit more items.")).size(12.).color(muted(ui)));
                 ui.add_space(8.);
                 ui.horizontal_wrapped(|ui| {
                     for (size, label) in [(150., "Small"), (205., "Medium"), (300., "Large")] {
-                        if ui.selectable_label((self.preferences.tile_size - size).abs() < 1., tr(label)).clicked() { self.preferences.tile_size = size; }
+                        radio_choice(ui, &mut self.preferences.tile_size, size, &tr(label));
                     }
                 });
                 ui.horizontal_wrapped(|ui| {
@@ -2452,11 +2484,11 @@ impl Stillport {
                 if ui.button(tr("View media grid")).clicked() { self.page = Page::Media; self.album_overview = false; self.list_view = false; }
             });
             settings_section(ui,"Language","Choose the language for your workspace.",|ui|{
-                ui.horizontal_wrapped(|ui|{ui.selectable_value(&mut self.preferences.arabic,false,"English");ui.selectable_value(&mut self.preferences.arabic,true,display("العربية"));});
+                ui.horizontal_wrapped(|ui|{radio_choice(ui, &mut self.preferences.arabic,false,"English");radio_choice(ui, &mut self.preferences.arabic,true,&display("العربية"));});
                 ui.label(RichText::new(tr("Language and appearance apply immediately and are remembered on this PC.")).size(12.).color(muted(ui)));
             });
             settings_section(ui,"Export preferences","Keep your memories together.",|ui|{
-                if ui.checkbox(&mut self.include_pairs,tr("Include companion photo, video and sidecar files")).changed(){self.preferences.companions=self.include_pairs;}
+                if check_option(ui, &mut self.include_pairs,tr("Include companion photo, video and sidecar files")).changed(){self.preferences.companions=self.include_pairs;}
                 ui.label(RichText::new(tr("Original filenames and formats are preserved. Existing files are never overwritten; copies are verified before completion.")).size(12.).color(muted(ui)));
             });
             settings_section(ui,"About iMazing Craft","Private by design.",|ui|{ui.label(tr("A local media workspace for iPhone and iPad. No accounts, uploads or changes to your device."));ui.label(RichText::new(tr("Physical-device compatibility remains to be verified. Albums from backups reflect the backup date.")).size(12.).color(muted(ui)));});
@@ -2598,10 +2630,10 @@ impl Stillport {
             if matches!(mode,Mode::New){ui.label(tr("Checks every shown file against this destination. Prior copies are rechecked with SHA-256, including the source stream."));}
             ui.add_space(10.);
             egui::Frame::new().fill(placeholder(ui)).inner_margin(14.).show(ui,|ui|{ui.label(RichText::new(tr("Original format · Original filename")).strong());ui.label(tr("Existing files are kept. A numbered name is used when contents differ. Stillport cannot change the format supplied by the device; choose Keep Originals on your iPhone or iPad."));});
-            ui.checkbox(&mut self.export_options.date_folders, tr("Organise into year and month folders"));
+            check_option(ui, &mut self.export_options.date_folders, tr("Organise into year and month folders"));
             if self.export_options.date_folders { ui.label(RichText::new(tr("Reads embedded dates while exporting. Falls back to the added-to-device date, then Unknown date. Album folders stay outside date folders.")).small().color(muted(ui))); }
-            ui.checkbox(&mut self.export_options.jpeg, tr("Also create JPG copies of HEIC photos"));
-            ui.checkbox(&mut self.export_options.mp4, tr("Also create compatible MP4 copies of videos"));
+            check_option(ui, &mut self.export_options.jpeg, tr("Also create JPG copies of HEIC photos"));
+            check_option(ui, &mut self.export_options.mp4, tr("Also create compatible MP4 copies of videos"));
             if self.export_options.jpeg || self.export_options.mp4 {
                 ui.label(RichText::new(tr("Originals are always kept. Compatible copies are lossy and may omit HDR, depth, edits, metadata and Live Photo playback. HEIC decoding needs a Windows codec.")).small().color(muted(ui)));
             }
@@ -2611,7 +2643,7 @@ impl Stillport {
                 });
                 ui.label(RichText::new(tr("Uses your local FFmpeg with H.264 and AAC. FFmpeg is separate and is not downloaded or bundled.")).small());
             }
-            ui.checkbox(&mut self.include_pairs,tr("Include same-stem photo, video and sidecar companions"));
+            check_option(ui, &mut self.include_pairs,tr("Include same-stem photo, video and sidecar companions"));
             ui.label(RichText::new(tr("Confirmed Live Photo pairs are always exported together.")).small());
             if !self.include_pairs{ui.label(RichText::new(tr("A Live Photo may be incomplete if a companion file is omitted.")).color(Color32::from_rgb(166,77,52)));}
             ui.add_space(10.);
@@ -2944,6 +2976,9 @@ impl Stillport {
         });
         ui.add_space(8.);
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if !failed.is_empty() && matches!(self.workspace, Workspace::Device(_)) {
+                hint(ui, "Restore access to unavailable media", DEVICE_RECOVERY);
+            }
             for row in &run.outcomes {
                 egui::Frame::new()
                     .fill(surface(ui))
@@ -3242,12 +3277,27 @@ impl eframe::App for Stillport {
             )
             .show(ctx, |ui| {
                 ui.with_layout(reading_layout(self.preferences.arabic), |ui| {
-                    self.header(ui);
-                    match self.page {
-                        Page::Media => self.media(ui),
-                        Page::Transfers => self.transfers(ui),
-                        Page::Help => self.help(ui),
-                        Page::Settings => self.settings(ui),
+                    if self.page == Page::Media && !self.album_overview {
+                        egui::ScrollArea::vertical()
+                            .id_salt((
+                                "media_page",
+                                self.generation,
+                                self.album.clone(),
+                                self.list_view,
+                            ))
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                self.header(ui);
+                                self.media(ui);
+                            });
+                    } else {
+                        self.header(ui);
+                        match self.page {
+                            Page::Media => self.media(ui),
+                            Page::Transfers => self.transfers(ui),
+                            Page::Help => self.help(ui),
+                            Page::Settings => self.settings(ui),
+                        }
                     }
                 });
             });
@@ -3343,7 +3393,7 @@ fn dialog(
             ui.horizontal(|ui| {
                 ui.label(RichText::new(title).size(22.).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("×").on_hover_text(tr("Close")).clicked() {
+                    if close_button(ui).clicked() {
                         close = true;
                     }
                 });
@@ -3361,9 +3411,14 @@ fn dialog(
 fn view_button(ui: &mut egui::Ui, list: bool, selected: bool) -> egui::Response {
     let label = tr(if list { "List" } else { "Grid" });
     let response = ui.add(
-        egui::Button::new(format!("     {label}"))
-            .selected(selected)
-            .min_size(Vec2::new(88., 36.)),
+        egui::Button::new(RichText::new(format!("     {label}")).color(if selected {
+            Color32::WHITE
+        } else {
+            ui.visuals().text_color()
+        }))
+        .selected(selected)
+        .corner_radius(8)
+        .min_size(Vec2::new(88., 36.)),
     );
     let p = response.rect.left_center() + Vec2::new(12., -7.);
     let color = if selected {
@@ -3789,6 +3844,71 @@ mod tests {
             });
         }
         app
+    }
+    #[test]
+    fn media_page_scroll_reaches_last_row_without_loading_entire_library() {
+        let ctx = egui::Context::default();
+        let mut top = 0..0;
+        let mut bottom = 0..0;
+        for (offset, range) in [(0., &mut top), (100000., &mut bottom)] {
+            for frame in 0..3 {
+                let _ = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(800., 600.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            let scroll =
+                                egui::ScrollArea::vertical().id_salt("whole_media_page_test");
+                            // Move once, then let the real scrollbar clamp and retain its state.
+                            let scroll = if frame == 0 {
+                                scroll.vertical_scroll_offset(offset)
+                            } else {
+                                scroll
+                            };
+                            scroll.show(ui, |ui| {
+                                ui.add_space(420.); // Header, hints and toolbar share the same scroll.
+                                virtual_rows(ui, 90., 100, |ui, visible| {
+                                    *range = visible.clone();
+                                    for i in visible {
+                                        ui.add_sized(
+                                            [400., 90.],
+                                            egui::Label::new(format!("Media {i}")),
+                                        );
+                                    }
+                                });
+                            });
+                        });
+                    },
+                );
+            }
+        }
+        assert_eq!(top.start, 0);
+        assert!(
+            top.len() < 6,
+            "Only visible rows should load previews: {top:?}"
+        );
+        assert!(!bottom.is_empty());
+        assert_eq!(bottom.end, 100);
+        assert!(bottom.start > 90, "Last rows must be reachable: {bottom:?}");
+    }
+    #[test]
+    fn largest_video_navigation_clears_filters_and_keeps_size_order() {
+        let mut app = app();
+        app.show_tools = true;
+        app.album = "Family".into();
+        app.search = "unrelated".into();
+        app.extension = "JPG".into();
+        app.only_unmatched = true;
+        app.show_largest_videos(Some("C.MOV".into()));
+        assert_eq!(app.visible(), vec![0]);
+        assert!(!app.show_tools);
+        assert_eq!(app.preview.as_deref(), Some("C.MOV"));
+        assert!(app.sort == Sort::Largest);
     }
     #[test]
     fn selecting_album_focuses_first_media_and_resets_stale_filters() {
@@ -4600,6 +4720,12 @@ impl Stillport {
                 }
             }
         });
+        if !self.thumb_errors.is_empty() && !self.inspecting {
+            hint(ui, "Some previews need attention", "Select a file to see what happened. Previews retry automatically; you can retry them again after reconnecting. A preview error does not remove a file from export.");
+            if ui.button(tr("Retry unavailable previews")).clicked() {
+                self.retry_previews();
+            }
+        }
         ui.add_space(8.);
     }
     fn begin_inspection(&mut self, pc: Option<PathBuf>) {
@@ -4611,6 +4737,7 @@ impl Stillport {
             return;
         };
         self.inspecting = true;
+        self.attention_page = 0;
         self.inspect_progress = tr("Preparing inspection…");
         self.thumb_worker.set_paused(true);
         self.inspect_cancel = Arc::new(AtomicBool::new(false));
@@ -4677,7 +4804,7 @@ impl Stillport {
                     );
                     cols[1].label(format!("{} {}", videos.len(), tr("files")));
                 });
-                ui.label(RichText::new(tr("Totals cover available media files, not the whole device. Copying does not free space on the phone.")).small().color(muted(ui)));
+                hint(ui, "About storage totals", "Totals cover available media files, not the whole device. Copying does not free space on the phone.");
                 if unknown > 0 {
                     ui.label(format!(
                         "{unknown} {}",
@@ -4692,8 +4819,8 @@ impl Stillport {
                     ui.label(tr("Compared PC folder"));
                     path_label(ui, folder);
                 }
-                translated_paragraph(ui,"Read the embedded dates and Apple pair identifiers. USB files are read into temporary local storage one at a time; this can take a while for large videos.",self.preferences.arabic);
-                ui.checkbox(
+                hint(ui, "Read dates from your media", "Read the embedded dates and Apple pair identifiers. USB files are read into temporary local storage one at a time; this can take a while for large videos.");
+                check_option(ui,
                     &mut self.group_live,
                     tr("Show confirmed Live Photo pairs as one item"),
                 );
@@ -4724,7 +4851,7 @@ impl Stillport {
                         }
                     }
                 });
-                ui.label(RichText::new(tr("PC matching scans subfolders and compares size plus SHA-256, even if filenames differ. It never deletes files. Converted copies with different bytes are not treated as originals.")).small().color(muted(ui)));
+                hint(ui, "Find copies already on your PC", "Choose a folder to compare the actual file contents, including subfolders and renamed files. Different conversions do not count as the same original. Your files stay untouched.");
                 if self.inspecting {
                     ui.horizontal(|ui| {
                         ui.spinner();
@@ -4772,16 +4899,13 @@ impl Stillport {
                         self.inspection.duplicates.len(),
                         tr("files already on this PC")
                     ));
-                    ui.checkbox(
+                    check_option(ui,
                         &mut self.only_unmatched,
                         tr("Show only items without a PC match"),
                     );
                     ui.label(RichText::new(tr("Export new items rechecks every known PC match before skipping it. An unmatched or unreadable file is not proof that it is new.")).small());
                     egui::CollapsingHeader::new(tr("Matching PC files")).show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("duplicates_results")
-                            .max_height(170.)
-                            .show(ui, |ui| {
+                        ui.scope(|ui| {
                                 for m in &self.items {
                                     if let Some(p) = self.inspection.duplicates.get(&m.key) {
                                         ui.label(RichText::new(display(&m.name)).strong());
@@ -4797,8 +4921,20 @@ impl Stillport {
                             self.inspection.errors.len()
                         ))
                         .show(ui, |ui| {
-                            for e in &self.inspection.errors {
+                            hint(ui, "Restore access to unavailable media", DEVICE_RECOVERY);
+                            let pages = self.inspection.errors.len().div_ceil(10);
+                            self.attention_page = self.attention_page.min(pages.saturating_sub(1));
+                            ui.horizontal(|ui| {
+                                if ui.add_enabled(self.attention_page > 0, egui::Button::new(tr("Previous"))).clicked() { self.attention_page -= 1; }
+                                ui.label(format!("{} / {}", self.attention_page + 1, pages));
+                                if ui.add_enabled(self.attention_page + 1 < pages, egui::Button::new(tr("Next"))).clicked() { self.attention_page += 1; }
+                            });
+                            for e in self.inspection.errors.iter().skip(self.attention_page * 10).take(10) {
                                 ui.label(display(e));
+                                ui.separator();
+                            }
+                            if ui.add_enabled(ready, egui::Button::new(tr("Retry media scan"))).clicked() {
+                                self.begin_inspection(self.inspection.compared_folder.clone());
                             }
                         });
                     }
@@ -4806,48 +4942,29 @@ impl Stillport {
                 ui.add_space(14.);
                 ui.separator();
                 ui.add_space(10.);
-                ui.heading(tr("Largest videos"));
-                if ui.button(tr("Show videos, largest first")).clicked() {
-                    self.filter = Filter::Videos;
-                    self.sort = Sort::Largest;
-                    self.album_overview = false;
-                    self.album.clear();
-                    self.folder.clear();
-                    self.extension.clear();
-                    self.search.clear();
-                    self.only_unmatched = false;
-                    self.show_tools = false;
-                }
-                let mut videos: Vec<_> = self
-                    .items
-                    .iter()
-                    .filter(|m| m.kind == Kind::Video)
-                    .cloned()
-                    .collect();
-                videos.sort_by(|a, b| optional_order(a.size, b.size, true));
-                for m in videos.iter().take(8) {
-                    ui.horizontal(|ui| {
-                        if ui.link(display(&m.name)).clicked() {
-                            self.preview = Some(m.key.clone());
-                            self.album_overview = false;
-                            self.filter = Filter::Videos;
-                            self.album.clear();
-                            self.folder.clear();
-                            self.search.clear();
-                            self.extension.clear();
-                            self.only_unmatched = false;
-                            self.show_tools = false;
-                        }
-                        ui.label(
-                            m.size
-                                .map(model::bytes)
-                                .unwrap_or_else(|| tr("Unknown size")),
-                        );
-                    });
+                ui.horizontal_wrapped(|ui| {
+                    ui.heading(tr("Largest videos"));
+                    for list in [false, true] {
+                        if view_button(ui, list, self.tools_list_view == list).clicked() { self.tools_list_view = list; }
+                    }
+                });
+                if ui.button(tr("Show videos, largest first")).clicked() { self.show_largest_videos(None); }
+                let mut videos: Vec<_> = self.items.iter().filter(|m| m.kind == Kind::Video).cloned().collect();
+                videos.sort_by(|a,b| optional_order(a.size,b.size,true).then(a.name.cmp(&b.name)));
+                let videos: Vec<_> = videos.into_iter().take(8).collect();
+                if self.tools_list_view {
+                    for m in &videos { self.tools_video(ui, m, true, ui.available_width()); }
+                } else {
+                    let columns = ((ui.available_width()+10.) / 200.).floor().clamp(1.,3.) as usize;
+                    let width = (ui.available_width() - 10. * (columns - 1) as f32) / columns as f32;
+                    for row in videos.chunks(columns) {
+                        ui.horizontal(|ui| { for m in row { self.tools_video(ui, m, false, width); } });
+                    }
                 }
                 if videos.is_empty() {
                     ui.label(tr("No available videos."));
                 }
+                if self.capture_scene.as_ref().is_some_and(|s| s.contains("tools-bottom")) { ui.scroll_to_cursor(Some(egui::Align::BOTTOM)); }
                 });
             },
         );
@@ -4857,10 +4974,270 @@ impl Stillport {
     }
 }
 
-fn translated_paragraph(ui: &mut egui::Ui, key: &str, arabic: bool) {
-    if arabic {
-        arabic_label(ui, &crate::preferences::raw_tr(key));
+/// One window scrollbar, with only visible media rows instantiated and decoded.
+fn virtual_rows(
+    ui: &mut egui::Ui,
+    height: f32,
+    count: usize,
+    render: impl FnOnce(&mut egui::Ui, std::ops::Range<usize>),
+) {
+    let stride = height + ui.spacing().item_spacing.y;
+    let total = (stride * count as f32 - ui.spacing().item_spacing.y).max(0.);
+    let (_, rect) = ui.allocate_space(Vec2::new(ui.available_width(), total));
+    let first = (((ui.clip_rect().top() - rect.top()) / stride)
+        .floor()
+        .max(0.) as usize)
+        .min(count);
+    let last = ((((ui.clip_rect().bottom() - rect.top()) / stride)
+        .ceil()
+        .max(0.) as usize)
+        + 1)
+    .min(count)
+    .max(first);
+    let visible = egui::Rect::from_min_max(
+        egui::pos2(rect.left(), rect.top() + first as f32 * stride),
+        egui::pos2(rect.right(), rect.top() + last as f32 * stride),
+    );
+    let mut rows = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(visible)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    rows.skip_ahead_auto_ids(first);
+    render(&mut rows, first..last);
+}
+fn close_button(ui: &mut egui::Ui) -> egui::Response {
+    let response = ui.add(
+        egui::Button::new("")
+            .min_size(Vec2::splat(36.))
+            .corner_radius(9),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tr("Close"))
+    });
+    let center = response.rect.center();
+    let color = if response.hovered() {
+        Color32::from_rgb(196, 64, 58)
     } else {
-        ui.label(tr(key));
+        ui.visuals().text_color()
+    };
+    for (a, b) in [
+        (Vec2::new(-5., -5.), Vec2::new(5., 5.)),
+        (Vec2::new(-5., 5.), Vec2::new(5., -5.)),
+    ] {
+        ui.painter()
+            .line_segment([center + a, center + b], egui::Stroke::new(1.8_f32, color));
+    }
+    response
+        .on_hover_text(tr("Close · Esc"))
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+fn check_option(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 30.;
+        ui.spacing_mut().icon_width = 20.;
+        ui.spacing_mut().icon_spacing = 9.;
+        let visuals = &mut ui.style_mut().visuals;
+        for w in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+        ] {
+            w.corner_radius = egui::CornerRadius::same(4);
+            w.bg_stroke.width = 1.5;
+        }
+        ui.checkbox(checked, text)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+fn radio_choice<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    choice: T,
+    text: &str,
+) -> egui::Response {
+    let selected = *value == choice;
+    let color = if selected {
+        Color32::WHITE
+    } else {
+        ui.visuals().text_color()
+    };
+    let mut response = ui.add(
+        egui::Button::new(RichText::new(format!("    {text}")).color(color))
+            .selected(selected)
+            .min_size(Vec2::new(88., 36.))
+            .corner_radius(8),
+    );
+    let center = egui::pos2(response.rect.left() + 16., response.rect.center().y);
+    ui.painter()
+        .circle_stroke(center, 6., egui::Stroke::new(1.5_f32, color));
+    if selected {
+        ui.painter().circle_filled(center, 3., color);
+    }
+    if response.clicked() {
+        *value = choice;
+        response.mark_changed();
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::RadioButton,
+            ui.is_enabled(),
+            selected,
+            text,
+        )
+    });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+fn hint(ui: &mut egui::Ui, title: &str, body: &str) {
+    egui::Frame::new()
+        .fill(if ui.visuals().dark_mode {
+            Color32::from_rgb(29, 44, 65)
+        } else {
+            Color32::from_rgb(239, 245, 255)
+        })
+        .stroke(egui::Stroke::new(1_f32, border(ui)))
+        .corner_radius(8)
+        .inner_margin(12.)
+        .show(ui, |ui| {
+            ui.set_width((ui.available_width() - 2.).max(1.));
+            ui.label(RichText::new(tr(title)).strong().size(13.).color(
+                if ui.visuals().dark_mode {
+                    Color32::from_rgb(145, 183, 255)
+                } else {
+                    TEAL
+                },
+            ));
+            ui.scope(|ui| {
+                ui.style_mut()
+                    .text_styles
+                    .insert(egui::TextStyle::Body, egui::FontId::proportional(12.));
+                let text = crate::preferences::raw_tr(body);
+                if text.chars().any(|c| ('\u{0600}'..='\u{06ff}').contains(&c)) {
+                    arabic_label(ui, &text);
+                } else {
+                    ui.label(text);
+                }
+            });
+        });
+}
+
+const DEVICE_RECOVERY: &str = "1. Unlock your iPhone or iPad and keep it awake. Accept Trust or Allow if prompted.\n2. In Settings > Apps > Photos > Transfer to Mac or PC, choose Keep Originals (older iOS: Settings > Photos). Reconnect, then Refresh.\n3. If you use iCloud Photos, open the affected photo or video on the device and wait for the full original to download. Then retry.\nIf it still fails, try a direct USB port and another cable. The app cannot tell from a read error whether a file is in iCloud.";
+impl Stillport {
+    fn retry_previews(&mut self) {
+        self.thumb_errors.clear();
+        self.thumb_failures.clear();
+        self.preview_attempted.clear();
+    }
+    fn show_largest_videos(&mut self, preview: Option<String>) {
+        self.page = Page::Media;
+        self.album_overview = false;
+        self.filter = Filter::Videos;
+        self.sort = Sort::Largest;
+        self.album.clear();
+        self.folder.clear();
+        self.extension.clear();
+        self.search.clear();
+        self.only_unmatched = false;
+        self.preview = preview;
+        self.show_tools = false;
+    }
+    fn tools_video(&mut self, ui: &mut egui::Ui, media: &Media, list: bool, width: f32) {
+        let height = if list { 76. } else { width * 0.58 + 56. };
+        let (rect, response) =
+            ui.allocate_exact_size(Vec2::new(width, height), egui::Sense::click());
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                ui.is_enabled(),
+                format!("{} · {}", tr("Open video"), media.name),
+            )
+        });
+        if ui.is_rect_visible(rect) {
+            self.request_thumb(media);
+        }
+        let p = ui.painter();
+        p.rect_filled(rect, 9., surface(ui));
+        p.rect_stroke(
+            rect,
+            9.,
+            egui::Stroke::new(1_f32, if response.hovered() { TEAL } else { border(ui) }),
+            egui::StrokeKind::Inside,
+        );
+        let thumb = if list {
+            egui::Rect::from_min_size(rect.min + Vec2::splat(6.), Vec2::new(90., 64.))
+        } else {
+            egui::Rect::from_min_size(
+                rect.min + Vec2::splat(5.),
+                Vec2::new(width - 10., width * 0.58 - 5.),
+            )
+        };
+        p.rect_filled(thumb, 6., placeholder(ui));
+        if let Some(texture) = self.textures.get(&media.key) {
+            paint_image(p, texture, thumb, false);
+        } else {
+            p.text(
+                thumb.center(),
+                egui::Align2::CENTER_CENTER,
+                "▶",
+                egui::FontId::proportional(20.),
+                muted(ui),
+            );
+        }
+        let badge = egui::Rect::from_min_size(
+            thumb.right_bottom() - Vec2::new(55., 23.),
+            Vec2::new(50., 18.),
+        );
+        p.rect_filled(badge, 4., Color32::from_black_alpha(175));
+        p.text(
+            badge.center(),
+            egui::Align2::CENTER_CENTER,
+            tr("▶ Video"),
+            egui::FontId::proportional(10.),
+            Color32::WHITE,
+        );
+        let x = if list {
+            thumb.right() + 12.
+        } else {
+            rect.left() + 10.
+        };
+        let y = if list {
+            rect.top() + 24.
+        } else {
+            thumb.bottom() + 17.
+        };
+        let clip =
+            egui::Rect::from_min_max(egui::pos2(x, rect.top()), rect.max - Vec2::new(8., 0.));
+        p.with_clip_rect(clip).text(
+            egui::pos2(x, y),
+            egui::Align2::LEFT_CENTER,
+            display(&media.name),
+            egui::FontId::proportional(13.),
+            ui.visuals().text_color(),
+        );
+        p.with_clip_rect(clip).text(
+            egui::pos2(x, y + 22.),
+            egui::Align2::LEFT_CENTER,
+            format!(
+                "{} · {}",
+                tr("Video"),
+                media
+                    .size
+                    .map(model::bytes)
+                    .unwrap_or_else(|| tr("Unknown size"))
+            ),
+            egui::FontId::proportional(12.),
+            muted(ui),
+        );
+        if response.clicked() {
+            self.show_largest_videos(Some(media.key.clone()));
+        }
+        response
+            .on_hover_text(format!(
+                "{}\n{}",
+                display(&media.name),
+                tr("Open in library")
+            ))
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
     }
 }
