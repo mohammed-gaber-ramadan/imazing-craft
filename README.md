@@ -2,6 +2,8 @@
 
 A local Windows 11 x64 media workspace for iPhone and iPad, with an original interface inspired by modern desktop device managers.
 
+[![Download for Windows](docs/download-for-windows.svg)](https://github.com/mohammed-gaber-ramadan/imazing-craft/releases/latest)
+
 ## Screenshots
 
 These screenshots use sample media.
