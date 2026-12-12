@@ -56,6 +56,10 @@ Use the setup or the portable ZIP above. No Rust, Python or web server is requir
 
 Preferences are stored under `%LOCALAPPDATA%/Stillport/preferences.json`. Device files, catalogs and exports stay local. There are no accounts, uploads or device-changing operations. Album exports create a folder named after the album inside the selected destination. Only media and enabled companions remain in export folders; receipts, reports and export locks are stored under %LOCALAPPDATA%/Stillport/ExportHistory, grouped by destination. Reports contain private filenames. Choose an unsynced destination if other software uploads folders you use.
 
+## Contributing
+
+Every change follows the [development governance workflow](docs/GOVERNANCE.md): branch first, keep the same look and feel, don't break existing workflows, update the guide in English and Arabic, test the feature and the whole system, and share a final report.
+
 ## Build
 
 Run `build.cmd` from this folder. It loads the project-local pinned Rust 1.98.1 toolchain and the installed Visual Studio x64 tools, checks formatting, runs all tests and builds the frozen Windows release. `Cargo.lock` is preserved; no dependencies were added for SQLite or fonts. Windows' SQLite engine and installed Segoe UI/Tahoma fonts are used at runtime.
