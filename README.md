@@ -2,6 +2,22 @@
 
 A local Windows 11 x64 media workspace for iPhone and iPad, with an original interface inspired by modern desktop device managers.
 
+## Screenshots
+
+These screenshots use sample media.
+
+**Media library** · Browse, filter and preview photos.
+
+![Media library in light mode with a photo grid, filters and a preview panel](docs/screenshots/media-library.png)
+
+**Storage & media tools** · See media totals, find Live Photo pairs and compare with a PC folder.
+
+![Storage and media tools dialog with storage totals, Live Photo controls and folder comparison](docs/screenshots/storage-and-media-tools.png)
+
+**Arabic settings** · Right-to-left layout in dark mode.
+
+![Arabic settings in dark mode with right-to-left navigation and appearance controls](docs/screenshots/arabic-dark-settings.png)
+
 ## Version 1.1: media tools
 
 The existing albums, previews, English/Arabic settings, collision handling, verified exports, retries and installer remain available. Original-only exports keep the existing optimised path. Nothing is published automatically.
